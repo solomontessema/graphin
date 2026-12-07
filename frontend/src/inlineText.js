@@ -1,7 +1,7 @@
 // The text of a tile as it is edited on the tile itself: the notes, then a line of tags written as in Logseq (#tag, or
 // #[[a tag of several words]]), then one reference a line written [name](address). Reading it back, the tags and the reference lines are taken out of the notes again.
 
-import { linksOf } from './links.js';
+import { addressOf, ownLinks } from './links.js';
 import { normalizeTag } from './tags.js';
 import { hostFromUrl } from './utils.js';
 
@@ -23,23 +23,18 @@ const plainName = (url) => hostFromUrl(url) || url;
 export function composeText(node) {
   const notes = (node.commentary || '').trimEnd();
   const tags = (node.tags || []).map(written).join(' ');
-  const links = linksOf(node)
+  const links = ownLinks(node)
     .map((link) => `[${link.title || plainName(link.url)}](${link.url})`)
     .join('\n');
   const extras = [tags, links].filter(Boolean).join('\n');
   return [notes, extras].filter(Boolean).join('\n\n');
 }
 
-/** A web address from what was written between the brackets, or null when it is not one. */
-function addressOf(written) {
-  if (/^https?:\/\//i.test(written)) return written;
-  return /^[\w-]+(\.[\w-]+)+([/?#]\S*)?$/.test(written) ? `https://${written}` : null;
-}
-
 /**
  * Reads the edited text back: { commentary, tags, links }.
  * - A line of only tags is taken out of the notes. A #tag inside a sentence tags the tile and leaves the word in place.
- * - Lines that are one link each, at the end of the text, are the tile's references. A link inside the notes stays there.
+ * - Lines that are one link each, at the end of the text, are the tile's references. A link inside the notes stays there (and is
+ *   listed with the references all the same, see linksOf).
  * - Code (between backticks) is left as it is.
  */
 export function parseText(text) {

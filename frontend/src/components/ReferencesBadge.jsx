@@ -52,79 +52,106 @@ export function KindIcon({ kind }) {
 }
 
 /**
+ * The preview window of one link. It is drawn on the page itself, not inside the tile, so the tile cannot cut it off or shrink
+ * it with the zoom: it is always the same readable size on the screen. anchor is the place on the screen of what was hovered.
+ * With beside, the window goes to the right of it, or to its left, so it does not cover the words being read; otherwise it
+ * opens level with it. Either way it is kept inside the screen.
+ */
+export function LinkWindow({ reference, anchor, beside = false, onEnter, onLeave, onClose }) {
+  const windowRef = useRef(null);
+  const [place, setPlace] = useState(null);
+  useLayoutEffect(() => {
+    const el = windowRef.current;
+    if (!el || !anchor) return;
+    const box = el.getBoundingClientRect();
+    const margin = 8;
+    let left = anchor.left + 64;
+    let { width } = box;
+    if (beside) {
+      // The side with more room is used, and the window is made narrower if it must be (but not unreadably narrow).
+      const onRight = window.innerWidth - anchor.right - 12 - margin;
+      const onLeft = anchor.left - 12 - margin;
+      const fitsRight = onRight >= width || onRight >= onLeft;
+      width = Math.min(width, Math.max(420, fitsRight ? onRight : onLeft));
+      left = fitsRight ? anchor.right + 12 : anchor.left - width - 12;
+    }
+    setPlace({
+      top: Math.min(Math.max(anchor.top, margin), Math.max(margin, window.innerHeight - box.height - margin)),
+      left: Math.min(Math.max(left, margin), Math.max(margin, window.innerWidth - width - margin)),
+      width: beside ? width : undefined,
+    });
+  }, [anchor, beside]);
+
+  return createPortal(
+    <div
+      ref={windowRef}
+      className="page-window ref-window ref-floating nowheel"
+      style={place || { top: -9999, left: -9999 }}
+      onMouseEnter={onEnter}
+      onMouseLeave={onLeave}
+    >
+      <div className="page-window-bar">
+        <span className="ref-window-title">{referenceName(reference)}</span>
+        <button
+          type="button"
+          className="ref-toggle"
+          aria-label="Close preview"
+          onClick={(event) => {
+            event.stopPropagation();
+            onClose();
+          }}
+        >
+          ×
+        </button>
+      </div>
+      <div className="ref-body">
+        <ReferencePreview reference={reference} />
+      </div>
+    </div>,
+    document.body
+  );
+}
+
+/**
  * The links of a tile: any number of pages, pictures, videos and PDFs, listed under a "References:" heading. Hovering a link
  * opens a window that shows that link: a picture, a page in a frame where its site allows it, or a button to open it.
  * The window has a close button, and it also closes shortly after the pointer leaves the link and the window.
  * Clicking a link opens it in a new tab.
  */
 export default function ReferencesBadge({ references }) {
-  const [shown, setShown] = useState(false);
+  // Where the heading of the list was when a link was hovered, or null while no window is open.
+  const [anchor, setAnchor] = useState(null);
   const [active, setActive] = useState(0);
   const closing = useRef(null);
+  const blockRef = useRef(null);
   useEffect(() => () => clearTimeout(closing.current), []);
 
+  const keep = () => clearTimeout(closing.current);
   const open = () => {
-    clearTimeout(closing.current);
-    setShown(true);
+    keep();
+    setAnchor((old) => old || blockRef.current.getBoundingClientRect());
   };
   const close = () => {
-    closing.current = setTimeout(() => setShown(false), 400);
+    keep();
+    closing.current = setTimeout(() => setAnchor(null), 400);
   };
-  // The window is drawn on the page itself, not inside the tile, so the tile cannot cut it off or shrink it with the zoom: it
-  // is always the same readable size on the screen. It opens level with the badge, and where that would cut it off at the
-  // edge of the screen it is moved just enough to stay in view.
-  const blockRef = useRef(null);
-  const windowRef = useRef(null);
-  const [place, setPlace] = useState(null);
-  useLayoutEffect(() => {
-    const el = windowRef.current;
-    const block = blockRef.current;
-    if (!shown || !el || !block) {
-      setPlace(null);
-      return;
-    }
-    const anchor = block.getBoundingClientRect();
-    const box = el.getBoundingClientRect();
-    const margin = 8;
-    const top = Math.min(Math.max(anchor.top, margin), Math.max(margin, window.innerHeight - box.height - margin));
-    const left = Math.min(Math.max(anchor.left + 64, margin), Math.max(margin, window.innerWidth - box.width - margin));
-    setPlace({ top, left });
-  }, [shown]);
 
   const current = references[Math.min(active, references.length - 1)];
 
   return (
     <div className="ref-block nodrag" ref={blockRef}>
       <span className="ref-heading">References:</span>
-      {shown &&
-        createPortal(
-        <div
-          ref={windowRef}
-          className="page-window ref-window ref-floating nowheel"
-          style={place ? { top: place.top, left: place.left } : { top: -9999, left: -9999 }}
-          onMouseEnter={open}
-          onMouseLeave={close}
-        >
-          <div className="page-window-bar">
-            <span className="ref-window-title">{referenceName(current)}</span>
-            <button
-              type="button"
-              className="ref-toggle"
-              aria-label="Close preview"
-              onClick={(event) => {
-                event.stopPropagation();
-                clearTimeout(closing.current);
-                setShown(false);
-              }}
-            >
-              ×
-            </button>
-          </div>
-          <div className="ref-body">
-            <ReferencePreview reference={current} />
-          </div>
-        </div>,
-        document.body
+      {anchor && (
+        <LinkWindow
+          reference={current}
+          anchor={anchor}
+          onEnter={keep}
+          onLeave={close}
+          onClose={() => {
+            keep();
+            setAnchor(null);
+          }}
+        />
       )}
       {/* Only the links open the preview window, so hovering the rest of the tile does not. */}
       <ul className="tile-ref-list" onMouseLeave={close}>
