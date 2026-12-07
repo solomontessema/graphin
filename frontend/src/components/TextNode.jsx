@@ -5,12 +5,13 @@ import SideHandles from './SideHandles.jsx';
 import { useDoubleClick } from '../useDoubleClick.js';
 import RichText from './RichText.jsx';
 import { WikiField } from './wikilinks.jsx';
+import InlineTileEditor from './InlineTileEditor.jsx';
 
 /**
  * A label: free text written straight on the canvas, without a box. Double-click to write; click away to save.
  */
 export default function TextNode({ id, data, selected }) {
-  const { node, actions, readOnly } = data;
+  const { node, actions, readOnly, editing, settings } = data;
   const [draft, setDraft] = useState(null);
   const text = node.commentary || '';
   const onDouble = useDoubleClick(() => setDraft(text));
@@ -23,13 +24,13 @@ export default function TextNode({ id, data, selected }) {
 
   return (
     <div
-      className={`text-node${selected ? ' selected' : ''}`}
-      style={node.width != null ? { width: node.width, minHeight: node.height } : undefined}
-      onClick={() => !readOnly && draft === null && onDouble()}
+      className={`text-node${selected ? ' selected' : ''}${editing ? ' editing' : ''}`}
+      style={editing ? { width: 380 } : node.width != null ? { width: node.width, minHeight: node.height } : undefined}
+      onClick={() => !readOnly && !editing && draft === null && onDouble()}
     >
       <SideHandles />
 
-      {!readOnly && <NodeTools label={node.title} onEdit={() => actions.edit(id)} onRemove={() => actions.remove(id)} />}
+      {!readOnly && !editing && <NodeTools label={node.title} onEdit={() => actions.edit(id)} onRemove={() => actions.remove(id)} />}
 
       <NodeResizer
         minWidth={120}
@@ -40,7 +41,9 @@ export default function TextNode({ id, data, selected }) {
         lineStyle={{ borderWidth: 6, borderColor: 'transparent' }}
       />
 
-      {draft === null ? (
+      {editing ? (
+        <InlineTileEditor node={node} label settings={settings} onSave={(fields) => actions.saveInline(id, fields)} onClose={actions.closeInline} />
+      ) : draft === null ? (
         <div className="text-body">{text ? <RichText text={text} /> : <span className="muted">Double-click to write</span>}</div>
       ) : (
         <WikiField

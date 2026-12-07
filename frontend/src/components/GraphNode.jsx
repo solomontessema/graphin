@@ -20,7 +20,7 @@ import { SKETCH_MIN_ZOOM, seedOf, sketchBox, widthOf } from '../sketch.js';
  */
 export default function GraphNode({ id, data, selected }) {
   const zoom = useStore((state) => state.transform[2]);
-  const { node, dim, highlight, actions, tagColours, tagMode, readOnly, layerLook, sketchy, editing } = data;
+  const { node, dim, highlight, actions, tagColours, tagMode, readOnly, layerLook, sketchy, editing, settings } = data;
   // The sketchy look draws the tile's outline by hand-made strokes, only while the view is close enough for the wobble to show.
   const sketch = !editing && Boolean(sketchy) && zoom >= SKETCH_MIN_ZOOM;
   // Detail grows smoothly with the zoom instead of switching in steps. Under 40% only the title shows. Above that the
@@ -267,7 +267,7 @@ export default function GraphNode({ id, data, selected }) {
         </div>
       )}
 
-      {editing && <InlineTileEditor node={node} onSave={(fields) => actions.saveInline(id, fields)} onClose={actions.closeInline} />}
+      {editing && <InlineTileEditor node={node} settings={settings} onSave={(fields) => actions.saveInline(id, fields)} onClose={actions.closeInline} />}
 
       <div className="tile-stack">
         {/* An invisible copy of the full content gives the tile its size at every zoom. */}

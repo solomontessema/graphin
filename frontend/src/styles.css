@@ -2100,3 +2100,20 @@ iframe { color-scheme: light; }
 .inline-foot span { opacity: 0.7; }
 .inline-error { color: var(--danger); font-size: 12px; }
 .link-node.editing .node-tools { display: none; }
+
+/* "More": the rest of a tile's settings under its text, scrolling on its own. */
+.inline-editor input, .inline-editor textarea, .inline-editor select { color: inherit; }
+.tile-settings { max-height: 360px; overflow: auto; border-top: 1px solid color-mix(in srgb, currentColor 20%, transparent); padding-top: 4px; font-size: 12px; }
+.tile-settings h4 { margin: 10px 0 6px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; opacity: 0.7; }
+.tile-settings label { display: flex; flex-direction: column; gap: 3px; }
+.tile-settings select { width: 100%; background: transparent; }
+.tile-settings select option { color: var(--text); background: var(--surface); }
+.tile-settings .settings-note { margin: 0; opacity: 0.7; }
+.tile-settings .link-button { color: inherit; text-decoration: underline; }
+.tile-settings > .danger { margin-top: 12px; }
+.text-node.editing { background: var(--surface); border: 2px solid var(--accent); border-radius: 10px; padding: 8px; }
+.react-flow__node.selected .text-node.editing .node-tools { display: none; }
+.inline-editor input[type='color'] { width: 28px; height: 22px; padding: 0; border: 0; }
+.inline-editor input[type='range'] { width: auto; flex: 1; min-width: 0; padding: 0; border: 0; }
+.inline-editor .tile-settings { max-height: min(340px, 40vh); }
+.inline-editor .style-row > span { color: inherit; opacity: 0.8; }

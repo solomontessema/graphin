@@ -19,7 +19,6 @@ import { WikiContext } from './wikilinks.jsx';
 import EdgeCard from './EdgeCard.jsx';
 import RightToolbar, { ITEMS } from './RightToolbar.jsx';
 import { convertShape } from '../shapes.js';
-import NodeCard from './NodeCard.jsx';
 import RelationDialog from './RelationDialog.jsx';
 import TextNode from './TextNode.jsx';
 import MapNode from './MapNode.jsx';
@@ -60,25 +59,11 @@ const MAP_NODE = {
 };
 // The default colour of a link's line. Direction is shown by small arrows on the line (see BendEdge), not arrowheads.
 const EDGE_COLOR = '#7a869c';
-// The card closes shortly after the pointer leaves both the node and the card.
-const CLOSE_DELAY = 300;
-const CARD_WIDTH = 380;
-const CARD_MAX_HEIGHT = 460; // matches .node-card max-height in styles.css
-// The title a new item gets when it is placed. Its details are added afterwards, from its edit icon.
+// The title a new item gets when it is placed. Its details are added afterwards, on the item itself.
 const PLACEHOLDER_TITLE = { note: 'New tile', text: 'Text', shape: 'Shape' };
-const CARD_GAP = 12;
 
 /** True when two relationships join the same two items, in either direction. */
 const samePair = (a, b) => (a.source_id === b.source_id && a.target_id === b.target_id) || (a.source_id === b.target_id && a.target_id === b.source_id);
-
-/** Where the card goes: beside the node, on the right, or on the left when there is no room. */
-function placeBeside(rect) {
-  const height = Math.min(CARD_MAX_HEIGHT, window.innerHeight - 16);
-  const right = rect.right + CARD_GAP;
-  const left = right + CARD_WIDTH > window.innerWidth - 8 ? rect.left - CARD_WIDTH - CARD_GAP : right;
-  const top = Math.min(Math.max(8, rect.top), window.innerHeight - height - 8);
-  return { left: Math.max(8, left), top: Math.max(8, top) };
-}
 
 // The whole canvas as the server stores it: every item with its current position, and every link.
 function canvasState(rfNodes, edges) {
@@ -190,7 +175,7 @@ export default function NetworkView({ networkId, user, onLogout, readOnly = fals
 }
 
 function Board({ networkId, user, onLogout, readOnly, onCopy, embed }) {
-  const { screenToFlowPosition, flowToScreenPosition, fitView, getNode, getViewport, getZoom, setCenter } = useReactFlow();
+  const { screenToFlowPosition, flowToScreenPosition, fitView, getNode, getViewport, setViewport, getZoom, setCenter } = useReactFlow();
   const [networkName, setNetworkName] = useState('');
   const [renamingNetwork, setRenamingNetwork] = useState(false);
   // Tags (codes). The colours the user chose for them, the tags ticked to filter by, whether a filter needs any or all
@@ -263,9 +248,6 @@ function Board({ networkId, user, onLogout, readOnly, onCopy, embed }) {
   const [error, setError] = useState('');
   const [filter, setFilter] = useState('ALL');
   const [query, setQuery] = useState('');
-  // The open card: { id, left, top, pinned }. A pinned card (after a click, or in Edit) stays until closed.
-  const [card, setCard] = useState(null);
-  const [cardMode, setCardMode] = useState('preview');
   const [pending, setPending] = useState(null);
   // The style card for a link: { id, left, top }, opened by clicking the link.
   const [edgeCard, setEdgeCard] = useState(null);
@@ -495,8 +477,6 @@ function Board({ networkId, user, onLogout, readOnly, onCopy, embed }) {
   }
 
   const wrapRef = useRef(null);
-  const openTimer = useRef(null);
-  const closeTimer = useRef(null);
   const dragging = useRef(false);
   // The edit and trash icons on nodes reach these functions through this ref.
   const actionsRef = useRef({});
@@ -545,7 +525,6 @@ function Board({ networkId, user, onLogout, readOnly, onCopy, embed }) {
   async function applyState(state) {
     const h = history.current;
     try {
-      closeCard();
       await api.restoreState(networkId, state);
       const graph = await api.graph(networkId);
       h.skip = true;
@@ -614,8 +593,6 @@ function Board({ networkId, user, onLogout, readOnly, onCopy, embed }) {
       })
       .catch((e) => setError(e.message));
     return () => {
-      clearTimeout(openTimer.current);
-      clearTimeout(closeTimer.current);
     };
   }, [networkId]);
 
@@ -657,11 +634,10 @@ function Board({ networkId, user, onLogout, readOnly, onCopy, embed }) {
     };
   }, [networkId, loaded]);
 
-  // Escape closes the card and the open menus.
+  // Escape closes the style card of a link and the open menus.
   useEffect(() => {
     const onKey = (e) => {
       if (e.key === 'Escape') {
-        closeCard();
         setEdgeCard(null);
         setLayoutOpen(false);
         setTagPanelOpen(false);
@@ -672,7 +648,6 @@ function Board({ networkId, user, onLogout, readOnly, onCopy, embed }) {
   });
 
   const titles = useMemo(() => new Map(rfNodes.map((n) => [n.id, n.data.node.title])), [rfNodes]);
-  const activeNode = card ? rfNodes.find((n) => n.id === card.id)?.data.node : null;
   const relationships = useMemo(() => [...new Set(edges.map((e) => e.relationship))].sort(), [edges]);
   const allTags = useMemo(() => collectTags(rfNodes.map((n) => n.data.node), edges), [rfNodes, edges]);
   const tagNames = useMemo(() => allTags.map((t) => t.tag), [allTags]);
@@ -860,6 +835,27 @@ function Board({ networkId, user, onLogout, readOnly, onCopy, embed }) {
             // The colours its layers give it (line and shade), over the tag colour.
             layerLook: n.type === 'shape' || n.type === 'text' ? null : layerLook(n.data.node.tags, layers),
             editing: n.id === inlineId,
+            settings:
+              n.id === inlineId
+                ? {
+                    edges,
+                    titles,
+                    reveal: (element) => {
+                      if (!element) return;
+                      const rect = element.getBoundingClientRect();
+                      const top = document.querySelector('.react-flow')?.getBoundingClientRect().top ?? 0;
+                      // Up by what is hidden below, but not so far that the top of the editor leaves the canvas.
+                      const move = Math.min(rect.bottom - window.innerHeight + 72, rect.top - top - 16);
+                      const view = getViewport();
+                      if (move > 0) setViewport({ ...view, y: view.y - move }, { duration: 250 });
+                    },
+                    onShape: (shape) => actionsRef.current.shape(n.id, shape),
+                    onStyle: async (look) => replaceNode(await api.updateNode(n.id, { style: look })),
+                    onDeleteEdge: (edge) => actionsRef.current.removeEdge(edge),
+                    onOpenTile: (id) => actionsRef.current.edit(id),
+                    onDelete: () => actionsRef.current.remove(n.id),
+                  }
+                : null,
             // On a shared network a tile can only be opened and read: the tools that change it are not offered.
             readOnly,
             actions: readOnly
@@ -876,7 +872,7 @@ function Board({ networkId, user, onLogout, readOnly, onCopy, embed }) {
                 },
           },
         })),
-    [rfNodes, matches, shownIds, tileScale, tagColours, tagMode, readOnly, layers, sketchy, inlineId]
+    [rfNodes, matches, shownIds, tileScale, tagColours, tagMode, readOnly, layers, sketchy, inlineId, edges, titles]
   );
 
   // The middle of every item, to pick the side each arrow leaves and arrives on.
@@ -967,10 +963,6 @@ function Board({ networkId, user, onLogout, readOnly, onCopy, embed }) {
 
   // ---- Card: opens beside a node on hover, pins on click, closes when the pointer leaves.
 
-  function clearTimers() {
-    clearTimeout(openTimer.current);
-    clearTimeout(closeTimer.current);
-  }
 
   // ---- Tags: filtering, colours, and changing a tag everywhere.
 
@@ -1065,28 +1057,8 @@ function Board({ networkId, user, onLogout, readOnly, onCopy, embed }) {
     }
   }
 
-  function closeCard() {
-    clearTimers();
-    setCard(null);
-    setCardMode('preview');
-  }
 
-  // Closes an unpinned card after a pause. A pinned card stays until it is closed.
-  function scheduleClose() {
-    clearTimeout(closeTimer.current);
-    closeTimer.current = setTimeout(() => setCard((c) => (c && !c.pinned ? null : c)), CLOSE_DELAY);
-  }
-
-  function cardEnter() {
-    clearTimeout(closeTimer.current);
-  }
-
-  function onNodeMouseLeave() {
-    clearTimeout(openTimer.current);
-    scheduleClose();
-  }
-
-  // A click selects a tile. Its Edit icon opens the card, so a click does not open one.
+  // A click selects a tile. Its Edit icon, or a double click, edits it, so one click does not.
   function onNodeClick(event, node) {
     if (drawingRef.current) {
       drawClick(event);
@@ -1103,14 +1075,14 @@ function Board({ networkId, user, onLogout, readOnly, onCopy, embed }) {
       paintNode(node);
       return;
     }
-    // Two quick clicks on the same item open its edit card. The item's own controls keep their clicks.
+    // Two quick clicks on the same tile edit it where it is. The item's own controls keep their clicks.
     const previous = lastNodeClick.current;
     const now = Date.now();
     lastNodeClick.current = { id: node.id, at: now };
     const ownControl = event.target?.closest?.('.text-node, .page-badge, .node-tools, .react-flow__handle, .inline-editor, a, button');
-    if (previous?.id === node.id && now - previous.at < 400 && node.type !== 'text' && node.type !== 'shape' && !ownControl) {
+    if (previous?.id === node.id && now - previous.at < 400 && node.type !== 'text' && node.type !== 'shape' && node.id !== inlineId && !ownControl) {
       lastNodeClick.current = null;
-      if (readOnly) openEditCard(node.id);
+      if (readOnly) openMaximized(node.id);
       else openInline(node);
       return;
     }
@@ -1254,7 +1226,6 @@ function Board({ networkId, user, onLogout, readOnly, onCopy, embed }) {
       addPlaceholder(addType, at);
       return;
     }
-    closeCard();
     setEdgeCard(null);
   }
 
@@ -1275,7 +1246,6 @@ function Board({ networkId, user, onLogout, readOnly, onCopy, embed }) {
       paintEdge(edge);
       return;
     }
-    closeCard();
     setEdgeCard({
       id: edge.id,
       left: Math.max(8, Math.min(event.clientX + 12, window.innerWidth - 340)),
@@ -1296,31 +1266,8 @@ function Board({ networkId, user, onLogout, readOnly, onCopy, embed }) {
     setEdgeCard((c) => (sibling && c ? { ...c, id: sibling.id } : null));
   }
 
-  // Edit is for changing the link, so it pins the card.
-  function changeCardMode(mode) {
-    setCardMode(mode);
-    if (mode === 'edit' && card) {
-      setCard({ ...card, pinned: true });
-    }
-  }
-
-  function openNode(id) {
-    const el = document.querySelector(`.react-flow__node[data-id="${id}"]`);
-    if (!el) return;
-    clearTimers();
-    setCard({ id, ...placeBeside(el.getBoundingClientRect()), pinned: true });
-    setCardMode('preview');
-    setSelectedId(id);
-  }
-
-  // Moving the canvas or dragging a node closes the card, as NeuLexi's preview closes on scroll.
-  function onMoveStart() {
-    if (card) closeCard();
-  }
-
   function onNodeDragStart() {
     dragging.current = true;
-    closeCard();
   }
 
   // When a drag ends, every item that moved is saved. Dragging several selected items moves them together.
@@ -1458,16 +1405,6 @@ function Board({ networkId, user, onLogout, readOnly, onCopy, embed }) {
     }
   }
 
-  // Opens the card for a node in Edit mode, beside it. The edit icon uses this.
-  function openEditCard(id) {
-    const el = document.querySelector(`.react-flow__node[data-id="${id}"]`);
-    if (!el) return;
-    clearTimers();
-    setCard({ id, ...placeBeside(el.getBoundingClientRect()), pinned: true });
-    setCardMode('edit');
-    setSelectedId(id);
-  }
-
   // The icons on nodes call these through actionsRef, so they always reach the current functions.
   // The relationships of a tile: the ones going out from it and the ones coming in to it, each with the tile at the other end.
   function relationsOf(id) {
@@ -1484,7 +1421,6 @@ function Board({ networkId, user, onLogout, readOnly, onCopy, embed }) {
 
   // Enlarges a tile to fill the canvas.
   function openMaximized(id) {
-    closeCard();
     setEdgeCard(null);
     setMaximized({ id });
   }
@@ -1493,7 +1429,6 @@ function Board({ networkId, user, onLogout, readOnly, onCopy, embed }) {
 
   // Starts editing a tile in place. Zoomed far out or far in, the view first comes to 100%, to read what is typed.
   function openInline(node) {
-    closeCard();
     setInlineId(node.id);
     setSelectedId(node.id);
     if (getZoom() < 0.8 || getZoom() > 1.4) {
@@ -1504,10 +1439,12 @@ function Board({ networkId, user, onLogout, readOnly, onCopy, embed }) {
 
   actionsRef.current = {
     edit: (id) => {
-      setInlineId(null);
-      openEditCard(id);
+      const found = rfNodes.find((n) => n.id === id);
+      if (found) openInline(found);
     },
     saveInline: async (id, fields) => replaceNode(await api.updateNode(id, fields)),
+    shape: changeShape,
+    removeEdge: deleteEdge,
     maximize: openMaximized,
     remove: (id) => {
       const node = rfNodes.find((n) => n.id === id)?.data.node;
@@ -1542,7 +1479,7 @@ function Board({ networkId, user, onLogout, readOnly, onCopy, embed }) {
     const gone = new Set(ids);
     setRfNodes((ns) => ns.filter((n) => !gone.has(n.id)));
     setEdges((es) => es.filter((e) => !gone.has(e.source_id) && !gone.has(e.target_id)));
-    if (card && gone.has(card.id)) closeCard();
+    if (gone.has(inlineId)) setInlineId(null);
     if (gone.has(selectedId)) setSelectedId(null);
   }
 
@@ -1863,14 +1800,12 @@ function Board({ networkId, user, onLogout, readOnly, onCopy, embed }) {
           nodesConnectable={!readOnly}
           onNodeDragStart={onNodeDragStart}
           onNodeDragStop={onNodeDragStop}
-          onMoveStart={onMoveStart}
           onConnect={onConnect}
           onConnectStart={() => setConnecting(true)}
           onConnectEnd={onConnectEnd}
           connectionMode="loose"
           elevateNodesOnSelect={false}
           onNodeClick={onNodeClick}
-          onNodeMouseLeave={onNodeMouseLeave}
           onPaneClick={onPaneClick}
           onEdgeClick={onEdgeClick}
           deleteKeyCode={null}
@@ -1964,27 +1899,6 @@ function Board({ networkId, user, onLogout, readOnly, onCopy, embed }) {
           </div>
         )}
 
-        {card && activeNode && (
-          <NodeCard
-            node={activeNode}
-            style={{ left: card.left, top: card.top }}
-            mode={cardMode}
-            onMode={changeCardMode}
-            onClose={closeCard}
-            edges={edges}
-            titles={titles}
-            onChange={replaceNode}
-            onDelete={deleteNode}
-            onDeleteEdge={deleteEdge}
-            onOpenNode={openNode}
-            onEnter={cardEnter}
-            onLeave={scheduleClose}
-            onShape={(shape) => changeShape(activeNode.id, shape)}
-            allTags={tagNames}
-            tagColours={tagColours}
-            readOnly={readOnly}
-          />
-        )}
       </div>
       </div>
 
@@ -2001,7 +1915,7 @@ function Board({ networkId, user, onLogout, readOnly, onCopy, embed }) {
                 ? undefined
                 : () => {
                     setMaximized(null);
-                    openEditCard(maximized.id);
+                    actionsRef.current.edit(maximized.id);
                   }
             }
             onClose={() => setMaximized(null)}
