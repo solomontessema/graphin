@@ -190,7 +190,7 @@ export default function NetworkView({ networkId, user, onLogout, readOnly = fals
 }
 
 function Board({ networkId, user, onLogout, readOnly, onCopy, embed }) {
-  const { screenToFlowPosition, flowToScreenPosition, fitView, getNode, getViewport } = useReactFlow();
+  const { screenToFlowPosition, flowToScreenPosition, fitView, getNode, getViewport, getZoom, setCenter } = useReactFlow();
   const [networkName, setNetworkName] = useState('');
   const [renamingNetwork, setRenamingNetwork] = useState(false);
   // Tags (codes). The colours the user chose for them, the tags ticked to filter by, whether a filter needs any or all
@@ -500,6 +500,8 @@ function Board({ networkId, user, onLogout, readOnly, onCopy, embed }) {
   const dragging = useRef(false);
   // The edit and trash icons on nodes reach these functions through this ref.
   const actionsRef = useRef({});
+  // The tile being edited on the tile itself (opened by a double click), or null.
+  const [inlineId, setInlineId] = useState(null);
   // The last click on an item, to tell a double-click from two separate clicks.
   const lastNodeClick = useRef(null);
 
@@ -857,6 +859,7 @@ function Board({ networkId, user, onLogout, readOnly, onCopy, embed }) {
             sketchy,
             // The colours its layers give it (line and shade), over the tag colour.
             layerLook: n.type === 'shape' || n.type === 'text' ? null : layerLook(n.data.node.tags, layers),
+            editing: n.id === inlineId,
             // On a shared network a tile can only be opened and read: the tools that change it are not offered.
             readOnly,
             actions: readOnly
@@ -866,12 +869,14 @@ function Board({ networkId, user, onLogout, readOnly, onCopy, embed }) {
                   styleShape,
                   saveText,
                   edit: (id) => actionsRef.current.edit(id),
+                  saveInline: (id, fields) => actionsRef.current.saveInline(id, fields),
+                  closeInline: () => setInlineId(null),
                   maximize: (id) => actionsRef.current.maximize(id),
                   remove: (id) => actionsRef.current.remove(id),
                 },
           },
         })),
-    [rfNodes, matches, shownIds, tileScale, tagColours, tagMode, readOnly, layers, sketchy]
+    [rfNodes, matches, shownIds, tileScale, tagColours, tagMode, readOnly, layers, sketchy, inlineId]
   );
 
   // The middle of every item, to pick the side each arrow leaves and arrives on.
@@ -1102,10 +1107,11 @@ function Board({ networkId, user, onLogout, readOnly, onCopy, embed }) {
     const previous = lastNodeClick.current;
     const now = Date.now();
     lastNodeClick.current = { id: node.id, at: now };
-    const ownControl = event.target?.closest?.('.text-node, .page-badge, .node-tools, .react-flow__handle');
+    const ownControl = event.target?.closest?.('.text-node, .page-badge, .node-tools, .react-flow__handle, .inline-editor, a, button');
     if (previous?.id === node.id && now - previous.at < 400 && node.type !== 'text' && node.type !== 'shape' && !ownControl) {
       lastNodeClick.current = null;
-      openEditCard(node.id);
+      if (readOnly) openEditCard(node.id);
+      else openInline(node);
       return;
     }
     // The clicked item is the only one selected: whatever was selected before is released.
@@ -1485,8 +1491,23 @@ function Board({ networkId, user, onLogout, readOnly, onCopy, embed }) {
   tilesRef.current = rfNodes.map((n) => n.data.node);
   openMaximizedRef.current = openMaximized;
 
+  // Starts editing a tile in place. Zoomed far out or far in, the view first comes to 100%, to read what is typed.
+  function openInline(node) {
+    closeCard();
+    setInlineId(node.id);
+    setSelectedId(node.id);
+    if (getZoom() < 0.8 || getZoom() > 1.4) {
+      const width = node.measured?.width ?? 230;
+      setCenter(node.position.x + width / 2, node.position.y + 220, { zoom: 1, duration: 300 });
+    }
+  }
+
   actionsRef.current = {
-    edit: openEditCard,
+    edit: (id) => {
+      setInlineId(null);
+      openEditCard(id);
+    },
+    saveInline: async (id, fields) => replaceNode(await api.updateNode(id, fields)),
     maximize: openMaximized,
     remove: (id) => {
       const node = rfNodes.find((n) => n.id === id)?.data.node;

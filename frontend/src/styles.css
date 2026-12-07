@@ -2086,3 +2086,17 @@ textarea.embed-code { width: 100%; font-family: ui-monospace, Consolas, monospac
 /* Pages previewed from a link look as they do by themselves: they do not take on the graph's light or dark theme. */
 iframe { color-scheme: light; }
 .ref-preview iframe, iframe.page-window-frame, iframe.ref-video { background: #fff; }
+
+/* Editing a tile on the tile itself. The tile's own content is hidden while the boxes are shown. */
+.react-flow__node:has(.inline-editor) { z-index: 1000 !important; }
+.link-node.editing { cursor: default; box-shadow: 0 0 0 2px var(--accent), 0 10px 30px rgba(0, 0, 0, 0.25); }
+.link-node.editing .tile-stack, .link-node.editing .tile-probe { display: none; }
+.inline-editor { display: flex; flex-direction: column; gap: 6px; text-align: left; }
+.inline-editor input, .inline-editor textarea { width: 100%; box-sizing: border-box; font: inherit; color: inherit; background: transparent; border: 1px solid color-mix(in srgb, currentColor 25%, transparent); border-radius: 6px; padding: 6px 8px; }
+.inline-editor .inline-title { font-weight: 600; font-size: 16px; }
+.inline-editor .inline-body { font-size: 13px; line-height: 1.45; resize: vertical; }
+.inline-editor input::placeholder, .inline-editor textarea::placeholder { color: currentColor; opacity: 0.45; }
+.inline-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 11px; }
+.inline-foot span { opacity: 0.7; }
+.inline-error { color: var(--danger); font-size: 12px; }
+.link-node.editing .node-tools { display: none; }

@@ -9,6 +9,7 @@ import TexText from './TexText.jsx';
 import RichText from './RichText.jsx';
 import { tagColour } from '../tags.js';
 import { readableOn } from '../layers.js';
+import InlineTileEditor from './InlineTileEditor.jsx';
 import { SKETCH_MIN_ZOOM, seedOf, sketchBox, widthOf } from '../sketch.js';
 
 /**
@@ -19,9 +20,9 @@ import { SKETCH_MIN_ZOOM, seedOf, sketchBox, widthOf } from '../sketch.js';
  */
 export default function GraphNode({ id, data, selected }) {
   const zoom = useStore((state) => state.transform[2]);
-  const { node, dim, highlight, actions, tagColours, tagMode, readOnly, layerLook, sketchy } = data;
+  const { node, dim, highlight, actions, tagColours, tagMode, readOnly, layerLook, sketchy, editing } = data;
   // The sketchy look draws the tile's outline by hand-made strokes, only while the view is close enough for the wobble to show.
-  const sketch = Boolean(sketchy) && zoom >= SKETCH_MIN_ZOOM;
+  const sketch = !editing && Boolean(sketchy) && zoom >= SKETCH_MIN_ZOOM;
   // Detail grows smoothly with the zoom instead of switching in steps. Under 40% only the title shows. Above that the
   // commentary appears one line at a time (fading in) until 100%, where all of it shows, and the badge and picture fade in.
   const far = zoom < 0.4;
@@ -71,14 +72,17 @@ export default function GraphNode({ id, data, selected }) {
     selected && 'selected',
     dim && 'dim',
     highlight && 'highlight',
-    shape && shape !== 'rect' && `shape-${shape}`,
+    !editing && shape && shape !== 'rect' && `shape-${shape}`,
+    editing && 'editing',
     sketch && 'sketchy',
   ]
     .filter(Boolean)
     .join(' ');
   // The size the tile is drawn at: it grows to fit all of its text, at every zoom. The stored height is a minimum.
   let size;
-  if (round && fit) {
+  if (editing) {
+    size = { width: Math.max(380, round ? 0 : baseW) };
+  } else if (round && fit) {
     const width = Math.max(baseW, fit.w);
     size = circle ? { width, height: width } : { width, height: Math.max(baseH ?? 130, fit.h) };
   } else {
@@ -262,6 +266,8 @@ export default function GraphNode({ id, data, selected }) {
           <TexText text={node.title} />
         </div>
       )}
+
+      {editing && <InlineTileEditor node={node} onSave={(fields) => actions.saveInline(id, fields)} onClose={actions.closeInline} />}
 
       <div className="tile-stack">
         {/* An invisible copy of the full content gives the tile its size at every zoom. */}
