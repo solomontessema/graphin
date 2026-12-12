@@ -18,6 +18,9 @@ import { SKETCH_MIN_ZOOM, seedOf, sketchBox, widthOf } from '../sketch.js';
  * only the title, then part of the description, then everything. The text is scaled up as the zoom falls, but more slowly
  * than the tile shrinks, so it stays readable at a distance.
  */
+// The room between a tile's frame and its text, in pixels of the tile (the frame has 8 more).
+const TEXT_MARGIN = 12;
+
 export default function GraphNode({ id, data, selected }) {
   const zoom = useStore((state) => state.transform[2]);
   const { node, dim, highlight, actions, tagColours, tagMode, readOnly, layerLook, sketchy, editing, settings } = data;
@@ -117,8 +120,8 @@ export default function GraphNode({ id, data, selected }) {
 
   // How much the title can be enlarged and still fit inside the tile, found by measuring a hidden copy of the title (words
   // break if they must). It is only needed once the view is zoomed out.
-  // The room left around enlarged text, so it does not run to the tile's edge: about a tenth of the tile's width.
-  const margin = box ? Math.max(10, box.w * 0.09) : 10;
+  // The room kept around the text, at every zoom, so it does not run to the tile's edge (a circle or ellipse has its own).
+  const margin = round ? 0 : TEXT_MARGIN;
   const probeRef = useRef(null);
   const zoomedOut = zoom < 0.9;
   const [titleFit, setTitleFit] = useState({ s: 1, breaks: true });
@@ -273,11 +276,11 @@ export default function GraphNode({ id, data, selected }) {
 
       <div className="tile-stack">
         {/* An invisible copy of the full content gives the tile its size at every zoom. */}
-        <div className="tile-ghost" ref={contentRef} aria-hidden="true">
+        <div className="tile-ghost" ref={contentRef} aria-hidden="true" style={margin ? { padding: margin } : undefined}>
           {content(true)}
         </div>
         <div className={`tile-view${zoom < 1 ? ' clipped' : ''}${far ? ' title-only' : ''}`} ref={viewRef}>
-          <div className="tile-scale" style={{ width: `${100 / scale}%`, height: far ? `${100 / scale}%` : undefined, transform: `scale(${scale})`, padding: !round && scale > 1 ? (margin * Math.min(1, (scale - 1) * 2)) / scale : undefined }}>
+          <div className="tile-scale" style={{ width: `${100 / scale}%`, height: far ? `${100 / scale}%` : undefined, transform: `scale(${scale})`, padding: margin ? margin / scale : undefined }}>
             {content(false)}
           </div>
         </div>
