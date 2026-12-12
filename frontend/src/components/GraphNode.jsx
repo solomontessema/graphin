@@ -117,14 +117,16 @@ export default function GraphNode({ id, data, selected }) {
 
   // How much the title can be enlarged and still fit inside the tile, found by measuring a hidden copy of the title (words
   // break if they must). It is only needed once the view is zoomed out.
+  // The room left around enlarged text, so it does not run to the tile's edge: about a tenth of the tile's width.
+  const margin = box ? Math.max(10, box.w * 0.09) : 10;
   const probeRef = useRef(null);
   const zoomedOut = zoom < 0.9;
   const [titleFit, setTitleFit] = useState({ s: 1, breaks: true });
   useLayoutEffect(() => {
     const probe = probeRef.current;
     if (!probe || !box) return;
-    const width = circle ? box.w * 0.7 : round ? box.w * 0.78 : box.w - 12;
-    const height = circle ? box.h * 0.7 : round ? box.h * 0.55 : box.h - 12;
+    const width = circle ? box.w * 0.7 : round ? box.w * 0.78 : box.w - 2 * margin;
+    const height = circle ? box.h * 0.7 : round ? box.h * 0.55 : box.h - 2 * margin;
     const fits = (s) => {
       probe.style.width = `${width / s}px`;
       // It must fit in height, and no unbroken word may stick out at the side.
@@ -275,7 +277,7 @@ export default function GraphNode({ id, data, selected }) {
           {content(true)}
         </div>
         <div className={`tile-view${zoom < 1 ? ' clipped' : ''}${far ? ' title-only' : ''}`} ref={viewRef}>
-          <div className="tile-scale" style={{ width: `${100 / scale}%`, height: far ? `${100 / scale}%` : undefined, transform: `scale(${scale})` }}>
+          <div className="tile-scale" style={{ width: `${100 / scale}%`, height: far ? `${100 / scale}%` : undefined, transform: `scale(${scale})`, padding: !round && scale > 1 ? (margin * Math.min(1, (scale - 1) * 2)) / scale : undefined }}>
             {content(false)}
           </div>
         </div>
